@@ -4,6 +4,7 @@ import * as React from "react";
 import { motion } from "motion/react";
 import { Gamepad2, SlidersHorizontal, Activity } from "lucide-react";
 import { ConnectControl } from "./connect-control";
+import { BatteryBadge } from "./battery-badge";
 import { DevicePreview } from "./device-preview";
 import { InputMonitor } from "./input-monitor";
 import { PresetsBar } from "./presets-bar";
@@ -87,7 +88,7 @@ function Section({
 }
 
 export function Studio() {
-  const { profile, status } = useController();
+  const { profile, status, battery } = useController();
   const connected = status === "connected";
   const [view, setView] = React.useState<View>("studio");
 
@@ -128,23 +129,31 @@ export function Studio() {
       {/* Main */}
       <main className="flex-1 px-5 py-7 sm:px-8 lg:px-10 lg:py-9">
         <div className="mx-auto max-w-3xl space-y-9">
-          <header className="space-y-1">
-            <motion.h1
-              key={view}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-              className="text-xl font-semibold tracking-tight"
-            >
-              {view === "studio" ? "Studio" : "Input Monitor"}
-            </motion.h1>
-            <p className="text-sm text-muted-foreground">
-              {view === "studio"
-                ? connected
-                  ? "Live — every change is sent to your controller instantly."
-                  : "Design your setup below, then connect to go live."
-                : "Live readout of every button, stick, trigger, touch and motion sensor."}
-            </p>
+          <header className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <motion.h1
+                key={view}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                className="text-xl font-semibold tracking-tight"
+              >
+                {view === "studio" ? "Studio" : "Input Monitor"}
+              </motion.h1>
+              <p className="text-sm text-muted-foreground">
+                {view === "studio"
+                  ? connected
+                    ? "Live — every change is sent to your controller instantly."
+                    : "Design your setup below, then connect to go live."
+                  : "Live readout of every button, stick, trigger, touch and motion sensor."}
+              </p>
+            </div>
+            {connected && battery ? (
+              <div className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-border/70 bg-card/60 px-2.5">
+                <span className="size-1.5 rounded-full bg-emerald-400" />
+                <BatteryBadge />
+              </div>
+            ) : null}
           </header>
 
           <motion.div

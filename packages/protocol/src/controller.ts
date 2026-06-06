@@ -32,6 +32,7 @@ export class DualSenseController {
   private sending = false;
   private dirty = false;
   private closed = false;
+  private paused = false;
 
   constructor(transport: Transport, options: ControllerOptions = {}) {
     this.transport = transport;
@@ -77,9 +78,33 @@ export class DualSenseController {
     void this.flush();
   }
 
+  /**
+   * Temporarily stop writing (and the keep-alive heartbeat) without closing the
+   * device — used while briefly probing input so reads don't contend with
+   * writes. State changes are buffered and flushed on {@link resume}.
+   */
+  pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    if (this.heartbeat !== null) {
+      this.scheduler.clearInterval(this.heartbeat);
+      this.heartbeat = null;
+    }
+  }
+
+  /** Resume writing: push the latest state and restart the heartbeat. */
+  resume(): void {
+    if (!this.paused || this.closed) return;
+    this.paused = false;
+    void this.flush();
+    if (this.keepAliveMs > 0 && this.heartbeat === null) {
+      this.heartbeat = this.scheduler.setInterval(() => void this.flush(), this.keepAliveMs);
+    }
+  }
+
   /** Send the current state now. Coalesces concurrent calls. */
   async flush(): Promise<void> {
-    if (this.closed || this.sending) return;
+    if (this.closed || this.sending || this.paused) return;
     this.sending = true;
     this.dirty = false;
     try {

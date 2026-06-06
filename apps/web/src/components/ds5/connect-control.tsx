@@ -2,15 +2,16 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Usb, Bluetooth, PlugZap, Power, Loader2, BatteryFull, BatteryCharging } from "lucide-react";
+import { Usb, Bluetooth, PlugZap, Power, Loader2 } from "lucide-react";
 import { ConnectionType } from "@ds5/protocol";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useController } from "@/lib/ds5/use-controller";
+import { BatteryBadge } from "./battery-badge";
 import { cn } from "@/lib/utils";
 
 export function ConnectControl() {
-  const { status, connectionType, connect, disconnect, error, battery } = useController();
+  const { status, connectionType, connect, disconnect, error } = useController();
 
   React.useEffect(() => {
     if (status === "error" && error) toast.error("Connection failed", { description: error });
@@ -52,26 +53,7 @@ export function ConnectControl() {
           ) : null}
           {label}
         </span>
-        {connected && battery ? (
-          <span
-            className={cn(
-              "flex items-center gap-1 text-xs font-medium tabular-nums",
-              battery.charging || battery.full
-                ? "text-emerald-400"
-                : battery.percent <= 20
-                  ? "text-amber-400"
-                  : "text-muted-foreground",
-            )}
-            title={battery.charging ? "Charging" : battery.full ? "Full" : "On battery"}
-          >
-            {battery.charging ? (
-              <BatteryCharging className="size-3.5" />
-            ) : (
-              <BatteryFull className="size-3.5" />
-            )}
-            {battery.percent}%
-          </span>
-        ) : null}
+        <BatteryBadge />
       </div>
 
       <div className="mt-2.5">

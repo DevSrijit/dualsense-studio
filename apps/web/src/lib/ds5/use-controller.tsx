@@ -82,6 +82,35 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
   const getInput = React.useCallback(() => inputRef.current, []);
   const setInputMonitoring = React.useCallback((enabled: boolean) => setInputWanted(enabled), []);
 
+  // Briefly read the battery without keeping a sustained input listener (which
+  // contends with output writes). We pause the write loop, grab a single input
+  // report, parse the battery, then resume — typically a sub-frame interruption.
+  const probeBattery = React.useCallback(async () => {
+    const transport = transportRef.current;
+    const controller = controllerRef.current;
+    if (!transport || !controller) return;
+    controller.pause();
+    try {
+      const battery = await new Promise<BatteryState | null>((resolve) => {
+        let settled = false;
+        const finish = (value: BatteryState | null) => {
+          if (settled) return;
+          settled = true;
+          unsub();
+          resolve(value);
+        };
+        const unsub = transport.onInput((_reportId, data) => {
+          const input = parseInputReport(transport.connection, data);
+          if (input?.battery) finish(input.battery);
+        });
+        setTimeout(() => finish(null), 500);
+      });
+      if (battery) setBattery(battery);
+    } finally {
+      controller.resume();
+    }
+  }, []);
+
   // Keep the latest profile in a ref for the rAF / keep-alive paths, synced
   // after each commit (not during render).
   React.useEffect(() => {
@@ -210,6 +239,19 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
       inputRef.current = null;
     };
   }, [status, inputWanted]);
+
+  // While connected on the Studio tab (input listener off), refresh the battery
+  // with a brief probe — once on connect, then occasionally. When the Input
+  // monitor is open, the continuous listener above already keeps battery fresh.
+  React.useEffect(() => {
+    if (status !== "connected" || inputWanted) return;
+    const initial = setTimeout(() => void probeBattery(), 250);
+    const interval = setInterval(() => void probeBattery(), 60_000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [status, inputWanted, probeBattery]);
 
   const disconnect = React.useCallback(async () => {
     const controller = controllerRef.current;
