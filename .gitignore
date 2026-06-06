@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Next.js
+apps/web/.next/
+apps/web/out/
+apps/web/next-env.d.ts
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+.cursor/
+
+# Local agent / preview tooling
+.claude/

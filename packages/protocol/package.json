@@ -1,0 +1,21 @@
+{
+  "name": "@ds5/protocol",
+  "version": "0.1.0",
+  "description": "Pure-TypeScript DualSense 5 HID protocol: report encoding, CRC, adaptive triggers, input parsing, and a transport-agnostic device controller.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "typescript": "^5"
+  }
+}
