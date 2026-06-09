@@ -1,10 +1,18 @@
 import { Triggers, type TriggerEffect } from "@ds5/protocol";
 
+export const ZONE_COUNT = 10;
+
 /**
  * A serializable description of an adaptive-trigger effect. The UI binds
  * sliders to these fields; {@link buildTriggerEffect} turns one into the
  * protocol-level {@link TriggerEffect}. Keeping this separate from the protocol
  * builders means presets are plain JSON and the UI never touches bit-packing.
+ *
+ * The `custom` type exposes all 10 individual zones (0–8 each), matching the
+ * per-zone sliders in DualSenseM. This is the finest granularity the hardware
+ * supports — there's no sub-integer level, but you can, for example, set zones
+ * 0–5 to 0 and zones 6–9 to 1 for a very light resistance only at the end of
+ * the pull.
  */
 export type TriggerConfig =
   | { type: "off" }
@@ -14,7 +22,8 @@ export type TriggerConfig =
   | { type: "slope"; start: number; end: number; startStrength: number; endStrength: number }
   | { type: "bow"; start: number; end: number; strength: number; snapForce: number }
   | { type: "galloping"; start: number; end: number; firstFoot: number; secondFoot: number; frequency: number }
-  | { type: "machine"; start: number; end: number; amplitudeA: number; amplitudeB: number; frequency: number; period: number };
+  | { type: "machine"; start: number; end: number; amplitudeA: number; amplitudeB: number; frequency: number; period: number }
+  | { type: "custom"; zones: number[] };
 
 export type TriggerType = TriggerConfig["type"];
 
@@ -36,6 +45,8 @@ export function buildTriggerEffect(c: TriggerConfig): TriggerEffect {
       return Triggers.galloping(c.start, c.end, c.firstFoot, c.secondFoot, c.frequency);
     case "machine":
       return Triggers.machine(c.start, c.end, c.amplitudeA, c.amplitudeB, c.frequency, c.period);
+    case "custom":
+      return Triggers.multiFeedback(c.zones);
   }
 }
 
@@ -58,6 +69,8 @@ export function defaultTriggerConfig(type: TriggerType): TriggerConfig {
       return { type: "galloping", start: 1, end: 8, firstFoot: 2, secondFoot: 5, frequency: 6 };
     case "machine":
       return { type: "machine", start: 1, end: 9, amplitudeA: 2, amplitudeB: 7, frequency: 30, period: 3 };
+    case "custom":
+      return { type: "custom", zones: [0, 0, 0, 0, 0, 1, 2, 3, 4, 5] };
   }
 }
 
@@ -76,6 +89,7 @@ export const TRIGGER_TYPES: readonly TriggerTypeMeta[] = [
   { type: "bow", label: "Bow", description: "Draw with tension, then a snap-back release." },
   { type: "galloping", label: "Galloping", description: "A rhythmic two-beat oscillation." },
   { type: "machine", label: "Machine", description: "Engine-like oscillation between two intensities." },
+  { type: "custom", label: "Custom", description: "Set each of the 10 zones individually — maximum control." },
 ];
 
 /** Slider definitions per effect, so the editor renders the right controls. */
@@ -88,8 +102,11 @@ export interface TriggerParam {
   hint?: string;
 }
 
-export const TRIGGER_PARAMS: Record<TriggerType, TriggerParam[]> = {
+// `custom` uses its own bespoke editor (ZoneEditor); returning empty here
+// signals the panel to render the zone editor instead.
+export const TRIGGER_PARAMS: Record<Exclude<TriggerType, "custom">, TriggerParam[]> & { custom: [] } = {
   off: [],
+  custom: [],
   feedback: [
     { key: "position", label: "Start zone", min: 0, max: 9, hint: "Where resistance begins." },
     { key: "strength", label: "Strength", min: 0, max: 8 },

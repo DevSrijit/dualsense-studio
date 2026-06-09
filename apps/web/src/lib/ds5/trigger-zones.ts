@@ -1,4 +1,4 @@
-import type { TriggerConfig } from "./trigger-config";
+import { ZONE_COUNT, type TriggerConfig } from "./trigger-config";
 
 /**
  * Per-zone display profile (10 values, 0..1) for the trigger editor's strip.
@@ -6,7 +6,10 @@ import type { TriggerConfig } from "./trigger-config";
  * exact packed force curve the firmware applies.
  */
 export function triggerZones(c: TriggerConfig): number[] {
-  const z = new Array<number>(10).fill(0);
+  if (c.type === "custom") {
+    return c.zones.slice(0, ZONE_COUNT).map((v) => Math.max(0, Math.min(1, v / 8)));
+  }
+  const z = new Array<number>(ZONE_COUNT).fill(0);
   const set = (from: number, to: number, fn: (i: number) => number) => {
     const lo = Math.max(0, Math.min(9, Math.min(from, to)));
     const hi = Math.max(0, Math.min(9, Math.max(from, to)));

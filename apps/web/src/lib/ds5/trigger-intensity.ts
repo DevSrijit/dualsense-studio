@@ -5,6 +5,7 @@ import type { TriggerConfig } from "./trigger-config";
  * visualizer's fill bars. Not a physical measurement — just a friendly cue.
  */
 export function triggerIntensity(c: TriggerConfig): number {
+  if (c.type === "custom") return Math.max(...c.zones) / 8;
   switch (c.type) {
     case "off":
       return 0;
