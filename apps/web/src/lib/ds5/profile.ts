@@ -36,6 +36,12 @@ export interface Profile {
   rumble: RumbleSettings;
   triggerLeft: TriggerConfig;
   triggerRight: TriggerConfig;
+  /**
+   * Lock the lightbar / player / mic LEDs to this profile's settings so a
+   * running game can't repaint them. When false, the LEDs are released to the
+   * game. Defaults to true (the app owns the lighting).
+   */
+  lockLighting: boolean;
 }
 
 export function createDefaultProfile(): Profile {
@@ -46,5 +52,6 @@ export function createDefaultProfile(): Profile {
     rumble: { left: 0, right: 0 },
     triggerLeft: { type: "off" },
     triggerRight: { type: "off" },
+    lockLighting: true,
   };
 }

@@ -57,6 +57,35 @@ test("Bluetooth report has correct framing and verified offsets", () => {
   expect(full[77]).toBe((crc >>> 24) & 0xff);
 });
 
+test("unlocked (released) lighting clears the LED-control flags and bytes", () => {
+  const state = createDefaultOutputState();
+  state.lightbar = { r: 10, g: 200, b: 80 };
+  state.playerLeds = 0b10101;
+  state.micLed = 1;
+  state.lockLighting = false; // hand the LEDs back to the game
+  state.rumbleLeft = 111;
+  state.triggerRight = feedback(4, 6);
+
+  const { data } = encodeOutputReport(state, ConnectionType.Bluetooth);
+  const full = new Uint8Array(78);
+  full[0] = 0x31;
+  full.set(data, 1);
+
+  // RELEASE_LEDS only; lightbar/player/mic control bits cleared.
+  expect(full[3]).toBe(0x08); // valid_flag1 = RELEASE_LEDS
+  expect(full[40]).toBe(0x00); // valid_flag2 cleared
+  expect(full[8]).toBe(0x00); // mic LED not asserted
+  expect(full[45]).toBe(0x00); // player mask not asserted
+  expect(full[46]).toBe(0x00); // R not asserted
+  expect(full[47]).toBe(0x00); // G
+  expect(full[48]).toBe(0x00); // B
+
+  // Triggers and rumble are independent of the lock and still applied.
+  expect(full[2]).toBe(0xff); // flag0 unchanged
+  expect(full[5]).toBe(111); // left motor
+  expect(full[12]).toBe(0x21); // R2 mode = Feedback
+});
+
 test("brightness scales the lightbar channels", () => {
   const state = createDefaultOutputState();
   state.lightbar = { r: 200, g: 100, b: 50 };

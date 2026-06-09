@@ -7,7 +7,8 @@ import { ConnectControl } from "./connect-control";
 import { BatteryBadge } from "./battery-badge";
 import { DevicePreview } from "./device-preview";
 import { InputMonitor } from "./input-monitor";
-import { PresetsBar } from "./presets-bar";
+import { ProfilesPanel } from "./profiles-panel";
+import { LightingLock } from "./lighting-lock";
 import { LightbarPanel } from "./lightbar-panel";
 import { MicLedPanel, PlayerLedPanel } from "./leds-panel";
 import { RumblePanel } from "./rumble-panel";
@@ -164,17 +165,20 @@ export function Studio() {
           >
             {view === "studio" ? (
                 <div className="space-y-9">
-                  <Section label="Presets" delay={0.02}>
-                    <PresetsBar />
+                  <Section label="Profiles" delay={0.02}>
+                    <ProfilesPanel />
                   </Section>
 
                   <Section label="Lighting" delay={0.06}>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="sm:col-span-2">
-                        <LightbarPanel index={0} />
+                    <div className="space-y-3">
+                      <LightingLock />
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="sm:col-span-2">
+                          <LightbarPanel index={0} />
+                        </div>
+                        <PlayerLedPanel index={1} />
+                        <MicLedPanel index={2} />
                       </div>
-                      <PlayerLedPanel index={1} />
-                      <MicLedPanel index={2} />
                     </div>
                   </Section>
 

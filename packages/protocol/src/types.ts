@@ -32,6 +32,14 @@ export interface OutputState {
   triggerLeft: TriggerEffect;
   /** Right adaptive trigger (R2) effect. */
   triggerRight: TriggerEffect;
+  /**
+   * When true (default), this app *owns* the lightbar, player LEDs and mic LED:
+   * the report asserts the LED-control flags every frame, so a running game
+   * (e.g. Forza) can't repaint them. When false, the report releases the LEDs
+   * back to the game/system (no LED bytes are claimed). Triggers and rumble are
+   * unaffected either way.
+   */
+  lockLighting: boolean;
 }
 
 /** Parsed snapshot of controller input (subset; expanded as the UI needs it). */

@@ -15,6 +15,19 @@ import {
 import * as React from "react";
 import { buildOutputState } from "./build-output";
 import { createDefaultProfile, type Profile } from "./profile";
+import {
+  addProfile,
+  deleteProfile,
+  getDefaultProfile,
+  getProfilesServerSnapshot,
+  getProfilesSnapshot,
+  renameProfile,
+  setDefaultProfile,
+  setProfiles,
+  subscribeProfiles,
+  updateProfileData,
+  type SavedProfile,
+} from "./profiles-store";
 
 export type ConnectionStatus =
   | "unsupported"
@@ -47,13 +60,55 @@ interface ControllerContextValue {
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   setProfile: React.Dispatch<React.SetStateAction<Profile>>;
-  /** Apply a whole profile at once (used by presets). */
+  /** Apply a whole profile at once. */
   applyProfile: (next: Profile) => void;
   /** Convenience updater for nested sections. */
   update: <K extends keyof Profile>(key: K, value: Profile[K]) => void;
+
+  // --- Saved profile library (localStorage, max 20, one default) ------------
+  /** All saved profiles. */
+  savedProfiles: SavedProfile[];
+  /** Id of the profile auto-applied on connect (null if none). */
+  defaultProfileId: string | null;
+  /** Id of the profile most recently loaded into the live editor (null if none). */
+  activeProfileId: string | null;
+  /** Load a saved profile into the live editor (and onto the device). */
+  applySavedProfile: (id: string) => void;
+  /** Snapshot the current live profile as a new saved profile. */
+  saveProfileAs: (name: string) => void;
+  /** Overwrite a saved profile with the current live settings. */
+  overwriteProfile: (id: string) => void;
+  renameSavedProfile: (id: string, name: string) => void;
+  deleteSavedProfile: (id: string) => void;
+  setDefaultProfileId: (id: string) => void;
 }
 
 const ControllerContext = React.createContext<ControllerContextValue | null>(null);
+
+/**
+ * Read the battery exactly once, before any output writes begin. An active
+ * WebHID input listener running *alongside* output writes stalls the lightbar /
+ * player-LED writes on some macOS Bluetooth stacks, so we take a single reading
+ * at connect (no writer running yet) and immediately unsubscribe. After this,
+ * the Studio tab keeps no live input listener — that's what keeps the LEDs
+ * reliable. Always resolves (null after a short timeout).
+ */
+function readBatteryOnce(transport: Transport): Promise<BatteryState | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: BatteryState | null) => {
+      if (settled) return;
+      settled = true;
+      unsub();
+      resolve(value);
+    };
+    const unsub = transport.onInput((_reportId, data) => {
+      const input = parseInputReport(transport.connection, data);
+      if (input?.battery) finish(input.battery);
+    });
+    setTimeout(() => finish(null), 400);
+  });
+}
 
 export function ControllerProvider({ children }: { children: React.ReactNode }) {
   const [rawStatus, setStatus] = React.useState<ConnectionStatus>("idle");
@@ -62,6 +117,15 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
   const [profile, setProfile] = React.useState<Profile>(createDefaultProfile);
   const [battery, setBattery] = React.useState<BatteryState | null>(null);
   const [inputWanted, setInputWanted] = React.useState(false);
+  // Saved-profile library, read from the localStorage-backed external store. The
+  // server snapshot is the deterministic seed, so SSR and first paint agree and
+  // React reconciles to the real library after hydration.
+  const profilesState = React.useSyncExternalStore(
+    subscribeProfiles,
+    getProfilesSnapshot,
+    getProfilesServerSnapshot,
+  );
+  const [activeProfileId, setActiveProfileId] = React.useState<string | null>(null);
 
   // WebHID support is read via useSyncExternalStore so it's SSR-safe (false on
   // the server, real value after hydration) without a setState-in-effect.
@@ -81,35 +145,6 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
 
   const getInput = React.useCallback(() => inputRef.current, []);
   const setInputMonitoring = React.useCallback((enabled: boolean) => setInputWanted(enabled), []);
-
-  // Briefly read the battery without keeping a sustained input listener (which
-  // contends with output writes). We pause the write loop, grab a single input
-  // report, parse the battery, then resume — typically a sub-frame interruption.
-  const probeBattery = React.useCallback(async () => {
-    const transport = transportRef.current;
-    const controller = controllerRef.current;
-    if (!transport || !controller) return;
-    controller.pause();
-    try {
-      const battery = await new Promise<BatteryState | null>((resolve) => {
-        let settled = false;
-        const finish = (value: BatteryState | null) => {
-          if (settled) return;
-          settled = true;
-          unsub();
-          resolve(value);
-        };
-        const unsub = transport.onInput((_reportId, data) => {
-          const input = parseInputReport(transport.connection, data);
-          if (input?.battery) finish(input.battery);
-        });
-        setTimeout(() => finish(null), 500);
-      });
-      if (battery) setBattery(battery);
-    } finally {
-      controller.resume();
-    }
-  }, []);
 
   // Keep the latest profile in a ref for the rAF / keep-alive paths, synced
   // after each commit (not during render).
@@ -151,20 +186,32 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
 
   // Open a chosen/known device and start driving it. Shared by the manual
   // connect (with the browser chooser) and the silent auto-reconnect.
-  const attach = React.useCallback(
-    async (device: HIDDevice) => {
-      const transport = await WebHidTransport.open(device);
-      const controller = new DualSenseController(transport, { keepAliveMs: 80 });
-      controllerRef.current = controller;
-      transportRef.current = transport;
-      controller.start();
-      setConnectionType(transport.connection);
-      setError(null);
-      setStatus("connected");
-      pushState();
-    },
-    [pushState],
-  );
+  const attach = React.useCallback(async (device: HIDDevice) => {
+    const transport = await WebHidTransport.open(device);
+    transportRef.current = transport;
+
+    // 1. Battery: a single reading taken before we start writing, so the input
+    //    listener never overlaps an output write (which would stall the LEDs).
+    const initialBattery = await readBatteryOnce(transport);
+    if (initialBattery) setBattery(initialBattery);
+
+    // 2. Auto-apply the default profile so connecting restores the saved setup.
+    const def = getDefaultProfile(getProfilesSnapshot());
+    const startProfile = def?.profile ?? profileRef.current;
+    if (def) {
+      setProfile(structuredClone(def.profile));
+      setActiveProfileId(def.id);
+    }
+
+    // 3. Seed the controller with that profile, then start the write loop.
+    const controller = new DualSenseController(transport, { keepAliveMs: 80 });
+    controllerRef.current = controller;
+    controller.update(buildOutputState(startProfile, hueRef.current));
+    controller.start();
+    setConnectionType(transport.connection);
+    setError(null);
+    setStatus("connected");
+  }, []);
 
   const connect = React.useCallback(async () => {
     if (typeof navigator === "undefined" || !navigator.hid) {
@@ -240,19 +287,6 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
     };
   }, [status, inputWanted]);
 
-  // While connected on the Studio tab (input listener off), refresh the battery
-  // with a brief probe — once on connect, then occasionally. When the Input
-  // monitor is open, the continuous listener above already keeps battery fresh.
-  React.useEffect(() => {
-    if (status !== "connected" || inputWanted) return;
-    const initial = setTimeout(() => void probeBattery(), 250);
-    const interval = setInterval(() => void probeBattery(), 60_000);
-    return () => {
-      clearTimeout(initial);
-      clearInterval(interval);
-    };
-  }, [status, inputWanted, probeBattery]);
-
   const disconnect = React.useCallback(async () => {
     const controller = controllerRef.current;
     controllerRef.current = null;
@@ -318,6 +352,44 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
     [],
   );
 
+  // --- Saved-profile library actions (mutate the external store) ------------
+  const applySavedProfile = React.useCallback((id: string) => {
+    const saved = getProfilesSnapshot().profiles.find((p) => p.id === id);
+    if (!saved) return;
+    setProfile(structuredClone(saved.profile));
+    setActiveProfileId(id);
+  }, []);
+
+  const saveProfileAs = React.useCallback((name: string) => {
+    const prev = getProfilesSnapshot();
+    const next = addProfile(prev, name, profileRef.current);
+    if (next === prev) return; // at MAX_PROFILES — addProfile is a no-op
+    setProfiles(next);
+    // The freshly added profile is the last one; make it active.
+    const created = next.profiles[next.profiles.length - 1];
+    if (created) setActiveProfileId(created.id);
+  }, []);
+
+  const overwriteProfile = React.useCallback((id: string) => {
+    setProfiles(updateProfileData(getProfilesSnapshot(), id, profileRef.current));
+    setActiveProfileId(id);
+  }, []);
+
+  const renameSavedProfile = React.useCallback(
+    (id: string, name: string) => setProfiles(renameProfile(getProfilesSnapshot(), id, name)),
+    [],
+  );
+
+  const deleteSavedProfile = React.useCallback((id: string) => {
+    setProfiles(deleteProfile(getProfilesSnapshot(), id));
+    setActiveProfileId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const setDefaultProfileId = React.useCallback(
+    (id: string) => setProfiles(setDefaultProfile(getProfilesSnapshot(), id)),
+    [],
+  );
+
   const value: ControllerContextValue = {
     status,
     connectionType,
@@ -332,6 +404,15 @@ export function ControllerProvider({ children }: { children: React.ReactNode }) 
     setProfile,
     applyProfile,
     update,
+    savedProfiles: profilesState.profiles,
+    defaultProfileId: profilesState.defaultId,
+    activeProfileId,
+    applySavedProfile,
+    saveProfileAs,
+    overwriteProfile,
+    renameSavedProfile,
+    deleteSavedProfile,
+    setDefaultProfileId,
   };
 
   return <ControllerContext.Provider value={value}>{children}</ControllerContext.Provider>;

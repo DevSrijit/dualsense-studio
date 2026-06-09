@@ -14,5 +14,6 @@ export function createDefaultOutputState(): OutputState {
     playerLedBrightness: PlayerLedBrightness.High,
     triggerLeft: off(),
     triggerRight: off(),
+    lockLighting: true,
   };
 }

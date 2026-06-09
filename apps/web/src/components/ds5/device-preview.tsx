@@ -53,6 +53,9 @@ export function DevicePreview({ profile, connected }: { profile: Profile; connec
   const css = rgbCss(color);
   const micOn = profile.micLed !== MicLed.Off;
   const micPulse = profile.micLed === MicLed.Pulse;
+  // When lighting is released, the LEDs are the game's to drive — show the
+  // designed state dimmed so the preview doesn't imply we're enforcing it.
+  const released = profile.lockLighting === false;
 
   // Poll the live input ref locally (only while connected) so the input stream
   // re-renders this small component, not the whole app.
@@ -81,8 +84,14 @@ export function DevicePreview({ profile, connected }: { profile: Profile; connec
       <div className="mt-5 flex items-end justify-center gap-5">
         <TriggerMeter label="L2" value={l2} />
 
-        {/* Signature lightbar element — always shows the designed state. */}
-        <div className="flex flex-1 flex-col items-center gap-3">
+        {/* Signature lightbar element — designed state, dimmed when released. */}
+        <div className="flex flex-1 flex-col items-center gap-2">
+          <div
+            className={cn(
+              "flex w-full flex-col items-center gap-3 transition-opacity duration-300",
+              released && "opacity-30",
+            )}
+          >
           {/* Player LED dots */}
           <div className="flex items-center gap-1.5">
             {[0, 1, 2, 3, 4].map((i) => {
@@ -124,6 +133,11 @@ export function DevicePreview({ profile, connected }: { profile: Profile; connec
               }}
             />
           </div>
+          </div>
+
+          {released ? (
+            <span className="text-[10px] font-medium text-muted-foreground">Released to game</span>
+          ) : null}
         </div>
 
         <TriggerMeter label="R2" value={r2} />

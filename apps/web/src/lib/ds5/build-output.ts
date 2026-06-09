@@ -21,5 +21,7 @@ export function buildOutputState(profile: Profile, hue = 0): OutputState {
     playerLedBrightness: profile.playerLeds.brightness,
     triggerLeft: buildTriggerEffect(profile.triggerLeft),
     triggerRight: buildTriggerEffect(profile.triggerRight),
+    // Default older/partial profiles to "locked" so lighting still applies.
+    lockLighting: profile.lockLighting !== false,
   };
 }
